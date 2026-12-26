@@ -1,7 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.lectern" android:versionCode="1" android:versionName="0.1">
+    package="com.lectern" android:versionCode="2" android:versionName="1.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
+    <!-- Lets the Home screen list the tablet's other apps and see which Home app is in use,
+         and the About page check for a browser. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
     <application android:label="Lectern" android:icon="@drawable/icon" android:allowBackup="true">
         <activity android:name=".app.MainActivity" android:exported="true"
             android:launchMode="singleTask"
@@ -13,5 +29,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Off until the reader turns on "Home screen" in Lectern's settings. -->
+        <activity-alias android:name=".Home" android:targetActivity=".app.MainActivity"
+            android:exported="true" android:enabled="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+        <!-- For setup scripts over USB. DUMP is held by the shell, not by ordinary apps. -->
+        <receiver android:name=".app.Setup" android:exported="true" android:permission="android.permission.DUMP" />
     </application>
 </manifest>

@@ -37,13 +37,15 @@ final class Tiles extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
-        float w = getWidth() / (float) columns, gap = style.dp(3), drop = (text.descent() + text.ascent()) / 2;
+        float w = getWidth() / (float) columns, gap = style.dp(3), edge = Math.max(1, style.dp(1)), drop = (text.descent() + text.ascent()) / 2;
         for (int i = 0; i < labels.length; i++) {
             float x = i % columns * w, y = i / columns * rowHeight;
             boolean here = i == current, down = i == pressed && isPressed();
-            box.setColor(here ? style.accent : down ? style.press : style.bar);
+            box.setColor(here ? style.accent : style.line);
             c.drawRect(x + gap, y + gap, x + w - gap, y + rowHeight - gap, box);
-            text.setColor(here ? style.paper : style.ink);
+            box.setColor(down ? style.press : style.bar);
+            c.drawRect(x + gap + edge, y + gap + edge, x + w - gap - edge, y + rowHeight - gap - edge, box);
+            text.setColor(here ? style.accent : style.ink);
             text.setTextScaleX(1);
             float wide = text.measureText(labels[i]), room = w - gap * 4;
             if (wide > room) text.setTextScaleX(room / wide);

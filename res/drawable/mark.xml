@@ -1,0 +1,8 @@
+<!-- branding/icon.svg, for the About page. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp" android:height="96dp" android:viewportWidth="512" android:viewportHeight="512">
+    <path android:fillColor="#070707" android:strokeColor="#24231f" android:strokeWidth="5"
+        android:pathData="M88 16H424A72 72 0 0 1 496 88V424A72 72 0 0 1 424 496H88A72 72 0 0 1 16 424V88A72 72 0 0 1 88 16Z" />
+    <path android:fillColor="#e8e4da" android:pathData="M224.5 168.7L224.5 342.7Q224.5 352.6 226.6 357.7Q228.6 362.8 234.5 364.6Q240.4 366.3 252.2 366.3L284.5 366.3Q309.2 366.3 324.8 351.8Q340.4 337.4 345.3 313.4Q345.3 312.3 347.4 312.5Q349.5 312.7 349.5 313.8Q348.3 324.8 347.2 340.4Q346.1 356.0 346.1 369.3Q346.1 375.0 340.4 375.0L163.3 375.0Q162.5 375.0 162.5 372.7Q162.5 370.4 163.3 370.4Q176.6 370.4 183.2 368.5Q189.9 366.6 192.2 360.9Q194.4 355.2 194.4 344.2L194.4 168.3Q194.4 157.3 192.2 151.8Q189.9 146.2 183.2 144.2Q176.6 142.1 163.3 142.1Q162.5 142.1 162.5 139.8Q162.5 137.5 163.3 137.5Q172.4 137.5 184.4 138.1Q196.3 138.6 209.3 138.6Q222.9 138.6 234.5 138.1Q246.1 137.5 255.2 137.5Q256.0 137.5 256.0 139.8Q256.0 142.1 255.2 142.1Q241.9 142.1 235.5 144.2Q229.0 146.2 226.7 151.9Q224.5 157.6 224.5 168.7Z" />
+    <path android:strokeColor="#c9a24a" android:strokeWidth="18" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M70 262c62 -40 140 -40 186 0c46 -40 124 -40 186 0" />
+</vector>

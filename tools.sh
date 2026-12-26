@@ -12,7 +12,7 @@ else SDK=$HOME/Android/Sdk; fi
 
 ADB=$SDK/platform-tools/adb
 KEY=${KEYSTORE:-$HOME/.android/debug.keystore}
-KEYPASS=${KEYSTORE_PASS:-android}
+export KEYSTORE_PASS=${KEYSTORE_PASS:-android}
 
 build_tools() {
   BT=$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1)
@@ -25,6 +25,6 @@ build_tools() {
 sign() { # in out
   "$BT/zipalign" -f -p 4 "$1" "$2"
   "$J/java" -jar "$(toolpath "$BT/lib/apksigner.jar")" sign \
-    --ks "$(toolpath "$KEY")" --ks-pass "pass:$KEYPASS" "$2" 2>&1 | grep -v '^WARNING' || true
+    --ks "$(toolpath "$KEY")" --ks-pass env:KEYSTORE_PASS "$2" 2>&1 | grep -v '^WARNING' || true
   "$J/java" -jar "$(toolpath "$BT/lib/apksigner.jar")" verify "$2" >/dev/null 2>&1 || die "signing $2 failed"
 }
