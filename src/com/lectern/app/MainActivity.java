@@ -2,6 +2,7 @@ package com.lectern.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -24,6 +25,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -38,11 +40,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.ZipFile;
 
-/** The whole app: a bar, the text, and panels that cover the text. Nothing is animated. */
+/** The whole app: the text, four buttons under it, and what they open. Nothing is animated. */
 public class MainActivity extends Activity {
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
     private static final int PICK_FILE = 1, ASK_HOME = 2, MOST_RESULTS = 500;
     private static final int[] SIZES = {16, 18, 20, 22, 25, 28, 32, 37, 43};
+    private static final String BIBLES = "bibles", BOOKS = "books", SEARCH = "search", SETTINGS = "settings";
 
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private SharedPreferences prefs;
@@ -50,10 +53,12 @@ public class MainActivity extends Activity {
     private List<Library.Entry> bibles;
     private Library.Entry bible;
     private Style style;
-    private int size, book, chapter, verse;
-    private boolean night, settingsNext, home;
-    private FrameLayout body;
-    private LinearLayout bar;
+    private int size, page, book, chapter, verse;
+    private boolean print, home;
+    /** The panel was opened from the settings sheet, which is where Back returns. */
+    private boolean deeper;
+    private FrameLayout stage;
+    private LinearLayout nav;
     private TextView title;
     private Reader reader;
     private View panel;
@@ -76,7 +81,8 @@ public class MainActivity extends Activity {
         chapter = prefs.getInt("chapter", 1);
         verse = prefs.getInt("verse", 1);
         size = Math.min(SIZES.length - 1, prefs.getInt("size", 3));
-        night = prefs.getBoolean("night", false);
+        page = prefs.getInt("page", Style.PAPER);
+        print = prefs.getBoolean("print", true);
         build();
     }
 
@@ -85,8 +91,8 @@ public class MainActivity extends Activity {
         super.onResume();
         boolean was = home;
         home = isHome();
-        // Coming back from Android's Home settings: show the new choice.
-        if (was != home && panel != null && "settings".equals(panel.getTag())) settings();
+        // Coming back from Android's Home question: show the new choice.
+        if (was != home && showing(SETTINGS)) settings();
     }
 
     @Override
@@ -106,7 +112,7 @@ public class MainActivity extends Activity {
     /** Also called when a setting changes: a tablet that loses power never pauses the app. */
     private void save() {
         prefs.edit().putString("bible", bible == null ? "" : bible.file.getName()).putInt("book", book).putInt("chapter", chapter)
-            .putInt("verse", verse).putInt("size", size).putBoolean("night", night).apply();
+            .putInt("verse", verse).putInt("size", size).putInt("page", page).putBoolean("print", print).apply();
     }
 
     @Override
@@ -117,59 +123,64 @@ public class MainActivity extends Activity {
 
     /** Builds the screen for the current settings. */
     private void build() {
-        style = new Style(this, SIZES[size], night);
+        style = new Style(this, SIZES[size], page, print);
         getWindow().setBackgroundDrawable(new ColorDrawable(style.paper));
-        getWindow().setStatusBarColor(style.bar);
+        getWindow().setStatusBarColor(style.paper);
         getWindow().setNavigationBarColor(style.bar);
-        getWindow().getDecorView().setSystemUiVisibility(night ? 0
+        getWindow().getDecorView().setSystemUiVisibility(page == Style.NIGHT ? 0
             : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        bar = new LinearLayout(this);
-        bar.setBackgroundColor(style.bar);
-        barButton("\u2039", "Previous chapter", 30, 0, v -> step(-1));
-        title = barButton("", "Choose a book and chapter", 25, 1, v -> chooseBook());
-        title.setTypeface(style.name());
-        title.setFontFeatureSettings("lnum");
-        barButton("\u203a", "Next chapter", 30, 0, v -> step(1));
-        small(barButton(bible == null ? "" : bible.abbreviation, "Choose a Bible", 14, 0, v -> chooseBible()));
-        small(barButton("Search", "Search", 14, 0, v -> search()));
-        barButton("Aa", "Text size, night page and settings", 25, 0, v -> settings()).setTypeface(style.name());
-        root.addView(bar, new LinearLayout.LayoutParams(MATCH, style.dp(56)));
-        View edge = new View(this);
-        edge.setBackgroundColor(style.line);
-        root.addView(edge, new LinearLayout.LayoutParams(MATCH, Math.max(1, style.dp(1))));
-        body = new FrameLayout(this);
-        reader = new Reader(this, c -> title.setText(Books.chapter(book, c) + " \u25be"));
-        body.addView(reader, new FrameLayout.LayoutParams(MATCH, MATCH));
-        root.addView(body, new LinearLayout.LayoutParams(MATCH, 0, 1));
+
+        LinearLayout head = new LinearLayout(this);
+        head.addView(icon("back", style.quiet, "Previous chapter", v -> step(-1)), new LinearLayout.LayoutParams(style.dp(72), MATCH));
+        title = text("", 17, style.quiet);
+        title.setGravity(Gravity.CENTER);
+        title.setSingleLine();
+        head.addView(title, new LinearLayout.LayoutParams(0, MATCH, 1));
+        head.addView(icon("forward", style.quiet, "Next chapter", v -> step(1)), new LinearLayout.LayoutParams(style.dp(72), MATCH));
+
+        reader = new Reader(this, this::heading, () -> open(book + 1, 1, 1));
+        LinearLayout text = vertical();
+        text.addView(head, new LinearLayout.LayoutParams(MATCH, style.dp(48)));
+        text.addView(reader, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        stage = new FrameLayout(this);
+        stage.addView(text, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        nav = new LinearLayout(this);
+        nav.setBackgroundColor(style.bar);
+        nav.addView(button("nav_bibles", "Bibles", BIBLES, v -> chooseBible()));
+        nav.addView(button("nav_books", "Books", BOOKS, v -> books(book)));
+        nav.addView(button("nav_search", "Search", SEARCH, v -> search()));
+        nav.addView(button("nav_settings", "Settings", SETTINGS, v -> settings()));
+
+        LinearLayout root = vertical();
+        root.addView(stage, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        root.addView(line());
+        root.addView(nav, new LinearLayout.LayoutParams(MATCH, style.dp(76)));
         panel = null;
         setContentView(root);
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            // The keyboard needs the room more than the buttons do.
+            int want = b - t < getResources().getDisplayMetrics().heightPixels * .72f ? View.GONE : View.VISIBLE;
+            if (nav.getVisibility() != want) v.post(() -> nav.setVisibility(want));
+        });
         // The text needs the width; it changes when the screen turns.
         reader.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol) {
-                if (reader.page() != null) remember();
-                v.post(() -> {
-                    open(book, chapter, verse);
-                    if (settingsNext) settings();
-                    settingsNext = false;
-                });
+                if (reader.page() != null) {
+                    remember();
+                    style = new Style(this, SIZES[size], page, print);
+                }
+                v.post(() -> load(book, chapter, verse));
             }
         });
     }
 
-    private TextView barButton(String text, String says, int dp, int weight, View.OnClickListener tap) {
-        TextView b = text(text, dp, style.ink);
-        b.setGravity(Gravity.CENTER);
-        b.setSingleLine();
-        b.setEllipsize(TextUtils.TruncateAt.END);
-        b.setMinWidth(style.dp(58));
-        b.setPadding(style.dp(12), 0, style.dp(12), 0);
-        b.setContentDescription(says);
-        b.setBackground(press());
-        b.setOnClickListener(tap);
-        bar.addView(b, new LinearLayout.LayoutParams(weight == 0 ? WRAP : 0, MATCH, weight));
-        return b;
+    // ---- pieces
+
+    private LinearLayout vertical() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
     }
 
     private TextView text(String words, float dp, int color) {
@@ -182,27 +193,132 @@ public class MainActivity extends Activity {
 
     private TextView text(String words, float dp, int color, Typeface face) {
         TextView t = text(words, dp, color);
-        if (face != null) t.setTypeface(face);
+        t.setTypeface(face);
         return t;
     }
 
-    /** Small spaced capitals, as on solafide.dev. */
-    private TextView small(TextView t) {
-        t.setTypeface(style.label());
-        t.setAllCaps(true);
-        t.setLetterSpacing(.14f);
-        return t;
+    private View line() {
+        View v = new View(this);
+        v.setBackgroundColor(style.line);
+        v.setLayoutParams(new LinearLayout.LayoutParams(MATCH, Math.max(1, style.dp(1))));
+        return v;
+    }
+
+    private ImageView icon(String name, int color, String says, View.OnClickListener tap) {
+        ImageView i = new ImageView(this);
+        i.setImageResource(getResources().getIdentifier(name, "drawable", getPackageName()));
+        i.setColorFilter(color);
+        i.setScaleType(ImageView.ScaleType.CENTER);
+        if (tap != null) {
+            i.setContentDescription(says);
+            i.setBackground(press(0));
+            i.setOnClickListener(tap);
+            i.setDefaultFocusHighlightEnabled(false);
+        }
+        return i;
+    }
+
+    /** One of the four buttons at the foot. Tapping it again closes what it opened. */
+    private View button(String icon, String name, String opens, View.OnClickListener tap) {
+        LinearLayout b = vertical();
+        b.setGravity(Gravity.CENTER);
+        b.setTag(opens);
+        b.addView(icon(icon, style.quiet, null, null));
+        TextView t = text(name, 14, style.quiet);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, style.dp(5), 0, 0);
+        b.addView(t);
+        b.setBackground(press(0));
+        b.setDefaultFocusHighlightEnabled(false);
+        b.setOnClickListener(v -> { if (deeper || !showing(opens)) tap.onClick(v); else close(); });
+        b.setLayoutParams(new LinearLayout.LayoutParams(0, MATCH, 1));
+        return b;
     }
 
     /** Pressed colour without the usual ripple. */
-    private StateListDrawable press() {
+    private StateListDrawable press(float corner) {
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[] {android.R.attr.state_pressed}, new ColorDrawable(style.press));
+        s.addState(new int[] {android.R.attr.state_pressed}, style.round(style.press, corner));
         s.addState(new int[0], new ColorDrawable(0));
         return s;
     }
 
+    private TextView label(String words) {
+        TextView t = text(words, 15, style.quiet);
+        t.setPadding(style.dp(4), style.dp(20), 0, style.dp(10));
+        return t;
+    }
+
+    /** A page's column: one readable width, in the middle of a wide screen. */
+    private LinearLayout column() {
+        LinearLayout c = vertical();
+        int wide = getResources().getDisplayMetrics().widthPixels;
+        int side = Math.max(style.dp(18), Math.min(style.dp(28), wide / 20));
+        side = Math.max(side, (wide - style.dp(680)) / 2);
+        c.setPadding(side, style.dp(28), side, style.dp(40));
+        return c;
+    }
+
+    private TextView pageTitle(String words) {
+        TextView t = text(words, 36, style.ink, style.serif());
+        t.setPadding(style.dp(4), style.dp(8), 0, style.dp(20));
+        return t;
+    }
+
+    private ScrollView scroll(View inside) {
+        ScrollView s = new ScrollView(this);
+        s.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        s.setVerticalScrollBarEnabled(false);
+        s.addView(inside, new FrameLayout.LayoutParams(MATCH, WRAP));
+        return s;
+    }
+
+    /** A rounded card that holds rows with hairlines between them. */
+    private LinearLayout group() {
+        LinearLayout g = vertical();
+        g.setBackground(style.round(style.card, 16));
+        g.setClipToOutline(true);
+        return g;
+    }
+
+    private View row(LinearLayout group, String name, String under, View end, View.OnClickListener tap) {
+        if (group.getChildCount() > 0) {
+            View l = line();
+            ((LinearLayout.LayoutParams) l.getLayoutParams()).leftMargin = style.dp(22);
+            group.addView(l);
+        }
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setMinimumHeight(style.dp(64));
+        r.setPadding(style.dp(22), style.dp(12), style.dp(18), style.dp(12));
+        LinearLayout words = vertical();
+        words.addView(text(name, 19, style.ink));
+        if (!under.isEmpty()) {
+            TextView u = text(under, 15, style.quiet);
+            u.setPadding(0, style.dp(3), 0, 0);
+            words.addView(u);
+        }
+        r.addView(words, new LinearLayout.LayoutParams(0, WRAP, 1));
+        if (end != null) r.addView(end);
+        if (tap != null) {
+            r.setBackground(press(0));
+            r.setOnClickListener(tap);
+        }
+        group.addView(r, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return r;
+    }
+
+    private TextView value(String words) {
+        TextView t = text(words, 18, style.quiet);
+        t.setPadding(style.dp(12), 0, style.dp(6), 0);
+        return t;
+    }
+
+    private View more() { return icon("forward", style.quiet, null, null); }
+
     // ---- reading
+
+    private void heading(int c) { title.setText(Books.chapter(book, c) + "  \u00b7  " + (bible == null ? "" : bible.abbreviation)); }
 
     private void remember() {
         if (reader == null || reader.page() == null || reader.getChildCount() == 0) return;
@@ -211,12 +327,16 @@ public class MainActivity extends Activity {
     }
 
     private void open(int newBook, int newChapter, int newVerse) {
-        if (bible == null || reader.getWidth() == 0) return;
         close();
+        load(newBook, newChapter, newVerse);
+    }
+
+    private void load(int newBook, int newChapter, int newVerse) {
+        if (bible == null || reader.getWidth() == 0) return;
         book = newBook;
         chapter = newChapter;
         verse = newVerse;
-        int width = Math.min(reader.getWidth() - style.dp(48), style.dp(SIZES[size] * 34));
+        int width = Math.min(reader.getWidth() - 2 * style.margin, style.dp(SIZES[size] * 34));
         Page now = reader.page();
         if (now != null && now.book == book && now.style == style && now.width == width && reader.getTag() == bible) {
             reader.go(chapter, verse);
@@ -227,10 +347,8 @@ public class MainActivity extends Activity {
             reader.setTag(bible);
             reader.show(new Page(book, words, style, width), chapter, verse);
         }
-        title.setText(Books.chapter(book, now(chapter)) + " \u25be");
+        heading(Math.min(chapter, reader.page().lastChapter()));
     }
-
-    private int now(int c) { return Math.min(c, reader.page().lastChapter()); }
 
     private void step(int by) {
         if (reader.page() == null) return;
@@ -244,129 +362,128 @@ public class MainActivity extends Activity {
 
     // ---- panels
 
-    private void show(View v) {
-        if (panel != null) body.removeView(panel);
-        else remember();
+    private boolean showing(String what) { return panel != null && what.equals(panel.getTag()); }
+
+    /** Covers the text with a page. The tag says which button at the foot it belongs to. */
+    private void show(View v, String tag) {
+        close();
+        remember();
         panel = v;
-        v.setBackgroundColor(style.paper);
+        deeper = false;
+        v.setTag(tag);
+        if (!(v instanceof FrameLayout) || v instanceof ScrollView) v.setBackgroundColor(style.paper);
         v.setClickable(true);
-        body.addView(v, new FrameLayout.LayoutParams(MATCH, MATCH));
+        stage.addView(v, new FrameLayout.LayoutParams(MATCH, MATCH));
+        light();
     }
 
     private boolean close() {
         if (panel == null) return false;
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(panel.getWindowToken(), 0);
-        body.removeView(panel);
+        stage.removeView(panel);
         panel = null;
+        light();
         return true;
+    }
+
+    private void light() {
+        for (int i = 0; i < nav.getChildCount(); i++) {
+            LinearLayout b = (LinearLayout) nav.getChildAt(i);
+            boolean on = showing((String) b.getTag());
+            b.setSelected(on);
+            ((ImageView) b.getChildAt(0)).setColorFilter(on ? style.accent : style.quiet);
+            ((TextView) b.getChildAt(1)).setTextColor(on ? style.accent : style.quiet);
+        }
     }
 
     @Override
     public void onBackPressed() {
+        if (panel != null && deeper) { settings(); return; }
         // As the Home screen there is nowhere to go back to.
         if (!close() && !home) moveTaskToBack(true);
     }
 
-    private LinearLayout column(int pad) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(style.dp(pad), style.dp(pad), style.dp(pad), style.dp(pad));
-        return c;
+    private void books(int at) {
+        if (panel == null) remember();
+        boolean old = at < 40;
+        LinearLayout c = column();
+        c.setPadding(c.getPaddingLeft(), style.dp(20), c.getPaddingRight(), 0);
+        LinearLayout both = new LinearLayout(this);
+        both.setBackground(style.round(style.field, 14));
+        both.setPadding(style.dp(5), style.dp(5), style.dp(5), style.dp(5));
+        for (int i = 0; i < 2; i++) {
+            boolean on = (i == 0) == old;
+            TextView t = text(i == 0 ? "Old Testament" : "New Testament", 18, on ? style.ink : style.quiet);
+            t.setGravity(Gravity.CENTER);
+            t.setSelected(on);
+            if (on) t.setBackground(style.round(page == Style.NIGHT ? style.press : style.card, 10));
+            int first = i == 0 ? 1 : 40;
+            t.setOnClickListener(v -> books(book < 40 == (first == 1) ? book : first));
+            both.addView(t, new LinearLayout.LayoutParams(0, style.dp(46), 1));
+        }
+        c.addView(both);
+        Contents list = new Contents(this, style, old ? 1 : 40, old ? 39 : 66, book, chapter, this::chapters, (b, n) -> open(b, n, 1));
+        LinearLayout inside = vertical();
+        inside.setPadding(0, style.dp(12), 0, style.dp(28));
+        inside.addView(list, new LinearLayout.LayoutParams(MATCH, WRAP));
+        ScrollView s = scroll(inside);
+        c.addView(s, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        show(c, BOOKS);
+        if (list.open() != 0) s.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                v.removeOnLayoutChangeListener(this);
+                v.scrollTo(0, Math.max(0, list.top(list.open()) - style.dp(120)));
+            }
+        });
     }
 
-    private View scroll(View inside) {
-        ScrollView s = new ScrollView(this);
-        s.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        s.addView(inside, new FrameLayout.LayoutParams(MATCH, WRAP));
-        return s;
-    }
-
-    private TextView label(String words) {
-        TextView t = small(text(words, 13, style.accent));
-        t.setPadding(style.dp(4), style.dp(14), 0, style.dp(8));
-        return t;
-    }
-
-    private void chooseBook() {
-        if (panel != null && "books".equals(panel.getTag())) { close(); return; }
-        LinearLayout c = column(12);
-        String[] old = java.util.Arrays.copyOfRange(Books.NAMES, 0, 39), young = java.util.Arrays.copyOfRange(Books.NAMES, 39, 66);
-        c.addView(label("Old Testament"));
-        c.addView(new Tiles(this, style, old, 4, 50, 18, book - 1, i -> chooseChapter(i + 1)));
-        c.addView(label("New Testament"));
-        c.addView(new Tiles(this, style, young, 4, 50, 18, book - 40, i -> chooseChapter(i + 40)));
-        View v = scroll(c);
-        v.setTag("books");
-        show(v);
-    }
-
-    private void chooseChapter(int b) {
-        int count = 1;
+    private int chapters(int b) {
         try {
             String words = Library.book(bible, b);
-            if (words != null) {
-                int at = words.lastIndexOf("\nC");
-                if (at >= 0) count = Integer.parseInt(words.substring(at + 2, words.indexOf('\n', at + 2)));
-            }
+            int at = words == null ? -1 : words.lastIndexOf("\nC");
+            if (at >= 0) return Integer.parseInt(words.substring(at + 2, words.indexOf('\n', at + 2)));
         } catch (IOException e) {
             android.util.Log.e("Lectern", "chapters", e);
         }
-        if (count == 1) { open(b, 1, 1); return; }
-        String[] numbers = new String[count];
-        for (int i = 0; i < count; i++) numbers[i] = "" + (i + 1);
-        LinearLayout c = column(12);
-        c.addView(label(Books.name(b)));
-        c.addView(new Tiles(this, style, numbers, count > 60 ? 8 : 6, 60, 22, b == book ? chapter - 1 : -1, i -> open(b, i + 1, 1)));
-        show(scroll(c));
+        return 1;
     }
 
     private void chooseBible() {
-        LinearLayout c = column(12);
+        LinearLayout c = column();
+        c.addView(pageTitle("Bibles"));
+        LinearLayout g = group();
         for (Library.Entry e : bibles) {
-            TextView row = row(e.name, e.notice, e == bible);
-            row.setOnClickListener(v -> use(e));
-            if (!e.builtIn) row.setOnLongClickListener(v -> { remove(e); return true; });
-            c.addView(row);
+            View r = row(g, e.name, e.notice.replaceAll("\\s+", " "), e == bible ? icon("tick", style.accent, null, null) : null, v -> use(e));
+            r.setSelected(e == bible);
+            if (!e.builtIn) r.setOnLongClickListener(v -> { remove(e); return true; });
         }
-        TextView add = row("Add a Bible\u2026", "From a file you have copied to this tablet", false);
-        add.setOnClickListener(v -> {
-            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                // Otherwise the picker opens on recent pictures, which hides Bible files.
-                .putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.net.Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload"));
-            try { startActivityForResult(pick, PICK_FILE); } catch (android.content.ActivityNotFoundException e) { message("This tablet has no file picker."); }
-        });
+        c.addView(g);
+        c.addView(label("From a file"));
+        LinearLayout add = group();
+        row(add, "Add a Bible", "OSIS, SWORD, USFM or MySword", icon("plus", style.accent, null, null), v -> pick());
         c.addView(add);
-        TextView help = text("Lectern opens OSIS files (.xml), SWORD modules (.zip), USFM files and MySword Bibles that are not locked.\n\n"
-            + "CrossWire offers the ESV as a SWORD module. Download it on a computer from crosswire.org/~dmsmith/esv, "
-            + "copy the .zip to this tablet with a USB cable, then add it here.\n\n"
-            + "To remove a Bible you added, press and hold it.", 16, style.quiet);
-        help.setPadding(style.dp(12), style.dp(24), style.dp(12), 0);
-        help.setLineSpacing(0, 1.15f);
+        TextView help = text("CrossWire offers the ESV as a SWORD module. On a computer, download it from crosswire.org/~dmsmith/esv, "
+            + "copy the .zip to this tablet with a USB cable, then add it here. Locked files can't be opened.\n\n"
+            + "To remove a Bible you added, press and hold it.", 15, style.quiet);
+        help.setPadding(style.dp(4), style.dp(18), style.dp(4), 0);
+        help.setLineSpacing(0, 1.25f);
         c.addView(help);
-        show(scroll(c));
+        show(scroll(c), BIBLES);
     }
 
-    private TextView row(String name, String under, boolean here) {
-        SpannableString s = new SpannableString(name + (under.isEmpty() ? "" : "\n" + under));
-        if (!under.isEmpty()) {
-            s.setSpan(new android.text.style.RelativeSizeSpan(.6f), name.length(), s.length(), 0);
-            s.setSpan(new android.text.style.TypefaceSpan("sans-serif"), name.length(), s.length(), 0);
-            s.setSpan(new ForegroundColorSpan(style.quiet), name.length(), s.length(), 0);
-        }
-        TextView t = text("", 25, here ? style.accent : style.ink, style.name());
-        t.setText(s);
-        t.setPadding(style.dp(12), style.dp(13), style.dp(12), style.dp(13));
-        t.setBackground(press());
-        return t;
+    private void pick() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            // Otherwise the picker opens on recent pictures, which hides Bible files.
+            .putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.net.Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload"));
+        try { startActivityForResult(pick, PICK_FILE); }
+        catch (android.content.ActivityNotFoundException e) { message("This tablet has no file picker."); }
     }
 
     private void use(Library.Entry e) {
-        int c = chapter, v = verse;
+        remember();
         bible = e;
         save();
         build();
-        chapter = c;
-        verse = v;
     }
 
     private void remove(Library.Entry e) {
@@ -386,7 +503,7 @@ public class MainActivity extends Activity {
     /** Android's own box, in the page's colours. */
     private void dialog(AlertDialog.Builder b) {
         AlertDialog d = b.show();
-        d.getWindow().setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(style.box(style.bar, style.line), style.dp(24)));
+        d.getWindow().setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(style.round(style.card, 20), style.dp(24)));
         TextView words = d.findViewById(android.R.id.message);
         if (words != null) words.setTextColor(style.ink);
         for (int which : new int[] {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE})
@@ -396,9 +513,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         if (request != PICK_FILE || result != RESULT_OK || data == null || data.getData() == null) return;
-        LinearLayout c = column(24);
-        c.addView(text("Adding this Bible\u2026", 22, style.ink));
-        show(c);
+        LinearLayout c = column();
+        c.addView(pageTitle("Adding this Bible\u2026"));
+        show(scroll(c), BIBLES);
         work.execute(() -> {
             Library.Entry added = null;
             String problem = null;
@@ -416,53 +533,83 @@ public class MainActivity extends Activity {
         });
     }
 
+    // ---- settings
+
+    /** A sheet over the foot of the page, so the text above it shows each change. */
     private void settings() {
-        LinearLayout c = column(16);
+        LinearLayout c = column();
+        c.setPadding(c.getPaddingLeft(), style.dp(8), c.getPaddingRight(), style.dp(22));
         c.addView(label("Text size"));
         LinearLayout sizes = new LinearLayout(this);
-        sizes.setBaselineAligned(false);
-        sizes.addView(choice("A\u2212", 22, false, v -> resize(-1)), new LinearLayout.LayoutParams(0, style.dp(72), 1));
-        sizes.addView(choice("A+", 30, false, v -> resize(1)), new LinearLayout.LayoutParams(0, style.dp(72), 1));
+        TextView less = choice(sizes, "A\u2212", 20, style.serif(), false, v -> { size = Math.max(0, size - 1); change(); });
+        less.setContentDescription("Smaller text");
+        TextView greater = choice(sizes, "A+", 30, style.serif(), false, v -> { size = Math.min(SIZES.length - 1, size + 1); change(); });
+        greater.setContentDescription("Larger text");
+        if (size == 0) less.setAlpha(.4f);
+        if (size == SIZES.length - 1) greater.setAlpha(.4f);
         c.addView(sizes);
+        c.addView(label("Text style"));
+        LinearLayout styles = new LinearLayout(this);
+        choice(styles, "Printed", 28, style.name(), print, v -> { print = true; change(); });
+        choice(styles, "Modern", 22, style.serif(), !print, v -> { print = false; change(); });
+        c.addView(styles);
         c.addView(label("Page"));
         LinearLayout pages = new LinearLayout(this);
-        pages.setBaselineAligned(false);
-        pages.addView(choice("Day", 25, !night, v -> page(false)), new LinearLayout.LayoutParams(0, style.dp(72), 1));
-        pages.addView(choice("Night", 25, night, v -> page(true)), new LinearLayout.LayoutParams(0, style.dp(72), 1));
-        c.addView(pages);
-        TextView sample = text("In the beginning God created the heavens and the earth.", SIZES[size], style.ink);
-        sample.setTypeface(Typeface.SERIF);
-        sample.setPadding(style.dp(8), style.dp(28), style.dp(8), style.dp(24));
-        c.addView(sample);
-        c.addView(label("Home screen"));
-        boolean on = homeAllowed();
-        LinearLayout homes = new LinearLayout(this);
-        homes.setBaselineAligned(false);
-        homes.addView(choice("Off", 25, !on, v -> allowHome(false)), new LinearLayout.LayoutParams(0, style.dp(72), 1));
-        homes.addView(choice("On", 25, on, v -> allowHome(true)), new LinearLayout.LayoutParams(0, style.dp(72), 1));
-        c.addView(homes);
-        TextView says = text(!on ? "Make Lectern the screen the tablet opens to and returns to when Home is pressed."
-            : home ? "Lectern is the Home screen. The tablet's other apps and settings are here:"
-            : "Lectern can now be the Home screen. Choose it as the Home app in Android's settings.", 16, style.quiet);
-        says.setPadding(style.dp(4), style.dp(10), style.dp(4), style.dp(4));
-        c.addView(says);
-        if (on && !home) c.addView(link("Choose the Home app", v -> chooseHome()));
-        if (home) {
-            c.addView(link("Apps", v -> apps()));
-            c.addView(link("Android settings", v -> start(new Intent(android.provider.Settings.ACTION_SETTINGS))));
+        String[] names = {"Paper", "Lamplight", "Night"};
+        for (int i = 0; i < 3; i++) {
+            int to = i;
+            TextView t = choice(pages, names[i], 19, Typeface.DEFAULT, page == i, v -> { page = to; change(); });
+            t.setTextColor(Style.inkOf(i));
+            android.graphics.drawable.GradientDrawable g = style.round(Style.paperOf(i), 14);
+            g.setStroke(style.dp(page == i ? 2 : 1), page == i ? style.accent : style.line);
+            t.setBackground(g);
         }
-        c.addView(label(""));
-        c.addView(link("About Lectern", v -> about()));
-        View v = scroll(c);
-        v.setTag("settings");
-        show(v);
+        c.addView(pages);
+        LinearLayout g = group();
+        g.setBackground(null);
+        boolean on = homeAllowed();
+        row(g, "Home screen", !on ? "Open the tablet to Lectern" : home ? "The tablet opens to Lectern" : "Choose Lectern as the Home app",
+            value(on ? "On" : "Off"), v -> { if (on && !home) chooseHome(); else allowHome(!on); });
+        if (home) row(g, "Apps and Android settings", "", more(), v -> apps());
+        row(g, "About Lectern", "", more(), v -> about());
+        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(MATCH, WRAP);
+        under.topMargin = style.dp(14);
+        under.leftMargin = under.rightMargin = -style.dp(16);
+        c.addView(g, under);
+
+        ScrollView sheet = scroll(c);
+        android.graphics.drawable.GradientDrawable top = style.round(style.card, 0);
+        float r = 24 * style.density;
+        top.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+        sheet.setBackground(top);
+        sheet.setClickable(true);
+        FrameLayout over = new FrameLayout(this);
+        over.setBackgroundColor(page == Style.NIGHT ? 0x66000000 : 0x33211D17);
+        over.setOnClickListener(v -> close());
+        over.addView(sheet, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
+        show(over, SETTINGS);
     }
 
-    private TextView link(String words, View.OnClickListener tap) {
-        TextView t = row(words, "", false);
-        t.setTextColor(style.accent);
+    private TextView choice(LinearLayout row, String words, int dp, Typeface face, boolean here, View.OnClickListener tap) {
+        TextView t = text(words, dp, here ? style.accent : style.ink, face);
+        t.setGravity(Gravity.CENTER);
+        t.setSelected(here);
+        android.graphics.drawable.GradientDrawable g = style.round(style.field, 14);
+        if (here) g.setStroke(style.dp(2), style.accent);
+        t.setBackground(g);
         t.setOnClickListener(tap);
+        row.setBaselineAligned(false);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, style.dp(68), 1);
+        if (row.getChildCount() > 0) p.leftMargin = style.dp(14);
+        row.addView(t, p);
         return t;
+    }
+
+    private void change() {
+        remember();
+        save();
+        build();
+        settings();
     }
 
     private void start(Intent i) {
@@ -481,9 +628,8 @@ public class MainActivity extends Activity {
 
     private boolean isHome() {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
-            android.app.role.RoleManager roles = getSystemService(android.app.role.RoleManager.class);
-            if (roles != null && roles.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME))
-                return roles.isRoleHeld(android.app.role.RoleManager.ROLE_HOME);
+            RoleManager roles = getSystemService(RoleManager.class);
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) return roles.isRoleHeld(RoleManager.ROLE_HOME);
         }
         ResolveInfo r = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
             PackageManager.MATCH_DEFAULT_ONLY);
@@ -491,20 +637,19 @@ public class MainActivity extends Activity {
     }
 
     private void allowHome(boolean on) {
-        if (on == homeAllowed()) return;
         getPackageManager().setComponentEnabledSetting(homeAlias(), on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
-        home = isHome();
-        if (on && !home) chooseHome(); else settings();
+        home = on && isHome();
+        settings();
+        if (on && !home) chooseHome();
     }
 
     private void chooseHome() {
-        settings();
         if (android.os.Build.VERSION.SDK_INT >= 29) {
-            // Android asks "Set Lectern as your default Home app?"
-            android.app.role.RoleManager roles = getSystemService(android.app.role.RoleManager.class);
-            if (roles != null && roles.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)) {
-                try { startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME), ASK_HOME); return; }
+            // Android asks "Set Lectern as your default home app?"
+            RoleManager roles = getSystemService(RoleManager.class);
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                try { startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), ASK_HOME); return; }
                 catch (android.content.ActivityNotFoundException e) { }
             }
         }
@@ -512,7 +657,7 @@ public class MainActivity extends Activity {
         catch (android.content.ActivityNotFoundException e) { start(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
     }
 
-    /** The tablet's other apps by name, for the odd trip out of Lectern. No icons, to keep it quick. */
+    /** The tablet's other apps, for the odd trip out of Lectern. */
     private void apps() {
         PackageManager pm = getPackageManager();
         List<String[]> apps = new ArrayList<>();
@@ -521,15 +666,18 @@ public class MainActivity extends Activity {
             apps.add(new String[] {r.loadLabel(pm).toString(), r.activityInfo.packageName, r.activityInfo.name});
         }
         apps.sort((a, b) -> a[0].compareToIgnoreCase(b[0]));
-        LinearLayout c = column(12);
+        LinearLayout c = column();
+        c.addView(pageTitle("This tablet"));
+        LinearLayout system = group();
+        row(system, "Android settings", "", more(), v -> start(new Intent(android.provider.Settings.ACTION_SETTINGS)));
+        c.addView(system);
         c.addView(label("Apps"));
-        for (String[] a : apps) {
-            TextView row = row(a[0], "", false);
-            row.setOnClickListener(v -> start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClassName(a[1], a[2]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)));
-            c.addView(row);
-        }
-        show(scroll(c));
+        LinearLayout g = group();
+        for (String[] a : apps) row(g, a[0], "", more(), v -> start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .setClassName(a[1], a[2]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)));
+        c.addView(g);
+        show(scroll(c), SETTINGS);
+        deeper = true;
     }
 
     // ---- about
@@ -538,110 +686,49 @@ public class MainActivity extends Activity {
         String version = "";
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (PackageManager.NameNotFoundException e) { }
-        LinearLayout c = column(24);
-        c.setGravity(Gravity.CENTER_HORIZONTAL);
-        android.widget.ImageView mark = new android.widget.ImageView(this);
+        LinearLayout c = column();
+        ImageView mark = new ImageView(this);
         mark.setImageResource(getResources().getIdentifier("mark", "drawable", getPackageName()));
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(style.dp(104), style.dp(104));
-        size.topMargin = style.dp(28);
-        c.addView(mark, size);
-        c.addView(centred("Lectern", 54, style.ink, style.name(), 14));
-        View rule = new View(this);
-        rule.setBackgroundColor(style.accent);
-        LinearLayout.LayoutParams thin = new LinearLayout.LayoutParams(style.dp(40), Math.max(1, style.dp(1)));
-        thin.topMargin = style.dp(14);
-        c.addView(rule, thin);
-        c.addView(centred("A free Bible reader for old tablets.", 25, style.quiet, style.italic(), 16));
-        c.addView(centred("Made to run as smoothly as possible on old and slow hardware. No internet, no accounts, no ads.",
-            17, style.ink, null, 14));
+        LinearLayout.LayoutParams square = new LinearLayout.LayoutParams(style.dp(104), style.dp(104));
+        square.gravity = Gravity.CENTER_HORIZONTAL;
+        square.topMargin = style.dp(28);
+        c.addView(mark, square);
+        TextView name = text("Lectern", 52, style.ink, style.name());
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, style.dp(10), 0, 0);
+        c.addView(name);
+        TextView says = text("A free Bible reader, made to run as smoothly\nas possible on old tablets.", 19, style.quiet, style.serif());
+        says.setGravity(Gravity.CENTER);
+        says.setLineSpacing(0, 1.15f);
+        says.setPadding(0, style.dp(8), 0, style.dp(36));
+        c.addView(says);
 
-        boolean browser = getPackageManager().resolveActivity(
-            new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://solafide.dev")), 0) != null;
-        LinearLayout card = new LinearLayout(this);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(style.dp(22), style.dp(20), style.dp(22), style.dp(20));
-        card.setBackground(style.box(style.bar, style.line));
-        card.addView(new SolaFide(this, style), new LinearLayout.LayoutParams(style.dp(76), style.dp(76)));
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.setPadding(style.dp(22), 0, 0, 0);
-        words.addView(text("Made by Sola Fide", 26, style.ink, style.name()));
-        TextView what = text("Free, open source software for churches.", 16, style.quiet);
-        what.setPadding(0, style.dp(2), 0, style.dp(8));
-        words.addView(what);
-        words.addView(address("solafide.dev", browser));
-        words.addView(address("github.com/solafide-dev/lectern", browser));
-        card.addView(words, new LinearLayout.LayoutParams(0, WRAP, 1));
-        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels - style.dp(48), style.dp(520)), WRAP);
-        wide.topMargin = style.dp(36);
-        c.addView(card, wide);
-
-        TextView built = label("Built in");
-        built.setGravity(Gravity.CENTER_HORIZONTAL);
-        built.setPadding(0, style.dp(34), 0, 0);
-        c.addView(built);
-        c.addView(centred("Berean Standard Bible", 22, style.ink, style.name(), 8));
-        c.addView(centred("Public domain", 14, style.quiet, null, 0));
-        c.addView(centred("King James Version", 22, style.ink, style.name(), 8));
-        c.addView(centred("Public domain in the United States", 14, style.quiet, null, 0));
-        c.addView(centred("Version " + version + " \u00b7 MIT License\nVerse numbering from Scriptorium. "
-            + "Set in Cormorant Garamond and JetBrains Mono (SIL Open Font License).", 13, style.quiet, null, 34));
-        show(scroll(c));
-    }
-
-    private TextView centred(String words, int dp, int color, Typeface face, int above) {
-        TextView t = text(words, dp, color, face);
-        t.setGravity(Gravity.CENTER_HORIZONTAL);
-        t.setLineSpacing(0, 1.15f);
-        t.setMaxWidth(style.dp(460));
-        t.setPadding(0, style.dp(above), 0, 0);
-        return t;
+        LinearLayout by = group();
+        SolaFide diamond = new SolaFide(this, style);
+        LinearLayout ends = new LinearLayout(this);
+        ends.addView(diamond, new LinearLayout.LayoutParams(style.dp(52), style.dp(52)));
+        web(by, "Made by Sola Fide", "solafide.dev", ends);
+        web(by, "Source code", "github.com/solafide-dev/lectern", null);
+        c.addView(by);
+        c.addView(label("Built in"));
+        LinearLayout texts = group();
+        row(texts, "Berean Standard Bible", "Public domain", null, null);
+        row(texts, "King James Version", "Public domain in the United States", null, null);
+        c.addView(texts);
+        TextView small = text("Version " + version + ". MIT License. No internet, no accounts, no ads.\nVerse numbering from Scriptorium. "
+            + "Set in EB Garamond, Cormorant Garamond and Literata, under the SIL Open Font License.", 14, style.quiet);
+        small.setLineSpacing(0, 1.3f);
+        small.setPadding(style.dp(4), style.dp(22), style.dp(4), 0);
+        c.addView(small);
+        show(scroll(c), SETTINGS);
+        deeper = true;
     }
 
     /** A web address: a button where there is a browser, plain words where there is none. */
-    private TextView address(String where, boolean browser) {
-        TextView t = text(where, 14, style.accent, style.label());
-        t.setPadding(0, style.dp(browser ? 12 : 4), 0, style.dp(browser ? 12 : 4));
-        if (browser) {
-            t.setBackground(press());
-            t.setOnClickListener(v -> web("https://" + where));
-        }
-        return t;
-    }
-
-    /** In case the browser goes away between showing the page and the tap. */
-    private void web(String address) {
-        try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(address))); }
-        catch (android.content.ActivityNotFoundException | SecurityException e) {
-            message("This tablet has no web browser. Visit " + address.substring(8) + " on another device.");
-        }
-    }
-
-    private TextView choice(String words, int dp, boolean here, View.OnClickListener tap) {
-        TextView t = text(words, dp, here ? style.accent : style.ink, style.name());
-        t.setGravity(Gravity.CENTER);
-        android.graphics.drawable.InsetDrawable box = new android.graphics.drawable.InsetDrawable(
-            style.box(style.bar, here ? style.accent : style.line), style.dp(4));
-        t.setBackground(box);
-        t.setOnClickListener(tap);
-        return t;
-    }
-
-    private void resize(int by) {
-        size = Math.max(0, Math.min(SIZES.length - 1, size + by));
-        rebuildSettings();
-    }
-
-    private void page(boolean dark) {
-        night = dark;
-        rebuildSettings();
-    }
-
-    private void rebuildSettings() {
-        // The panel comes back once the new screen has a width and its text is open.
-        settingsNext = true;
-        save();
-        build();
+    private void web(LinearLayout group, String name, String where, View end) {
+        Intent go = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://" + where));
+        boolean browser = getPackageManager().resolveActivity(go, 0) != null;
+        row(group, name, where, end != null ? end : browser ? more() : null, browser ? v -> start(go) : null);
     }
 
     // ---- search
@@ -652,23 +739,31 @@ public class MainActivity extends Activity {
     }
 
     private void search() {
-        LinearLayout c = column(12);
+        LinearLayout c = column();
+        c.setPadding(c.getPaddingLeft(), style.dp(20), c.getPaddingRight(), 0);
         EditText box = new EditText(this);
         box.setHint("Words, or a place like John 3:16");
         box.setText(lastSearch);
         box.setSelectAllOnFocus(true);
-        box.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 21);
+        box.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 20);
         box.setTextColor(style.ink);
         box.setHintTextColor(style.quiet);
-        box.setBackgroundTintList(android.content.res.ColorStateList.valueOf(style.accent));
+        box.setHighlightColor(style.accent & 0x55FFFFFF);
+        box.setBackground(style.round(style.field, 14));
+        box.setPadding(style.dp(20), 0, style.dp(20), 0);
         box.setSingleLine();
         box.setInputType(InputType.TYPE_CLASS_TEXT);
         box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        c.addView(box, new LinearLayout.LayoutParams(MATCH, style.dp(60)));
+        c.addView(box, new LinearLayout.LayoutParams(MATCH, style.dp(58)));
         TextView count = label("");
         c.addView(count);
         ListView results = new ListView(this);
-        results.setDivider(null);
+        results.setDivider(new ColorDrawable(style.line));
+        results.setDividerHeight(Math.max(1, style.dp(1)));
+        results.setSelector(new ColorDrawable(style.press));
+        results.setVerticalScrollBarEnabled(false);
+        // With focus, the list marks its first row as if it were chosen.
+        results.setFocusable(false);
         results.setOverScrollMode(View.OVER_SCROLL_NEVER);
         c.addView(results, new LinearLayout.LayoutParams(MATCH, 0, 1));
         box.setOnEditorActionListener((v, action, key) -> {
@@ -676,7 +771,7 @@ public class MainActivity extends Activity {
             if (key == null || key.getAction() == android.view.KeyEvent.ACTION_DOWN) find(box.getText().toString().trim(), count, results);
             return true;
         });
-        show(c);
+        show(c, SEARCH);
         box.requestFocus();
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(box, 0);
     }
@@ -780,15 +875,16 @@ public class MainActivity extends Activity {
         @Override public View getView(int i, View old, ViewGroup parent) {
             TextView t = (TextView) old;
             if (t == null) {
-                t = text("", 19, style.ink);
-                t.setTypeface(Typeface.SERIF);
-                t.setPadding(style.dp(4), style.dp(9), style.dp(4), style.dp(9));
+                t = text("", 19, style.ink, style.serif());
+                t.setLineSpacing(0, 1.12f);
+                t.setPadding(style.dp(4), style.dp(15), style.dp(4), style.dp(15));
             }
             Hit h = hits.get(i);
             String place = Books.chapter(h.book, h.chapter) + ":" + h.verse;
             SpannableString s = new SpannableString(place + "\n" + h.words);
             s.setSpan(new ForegroundColorSpan(style.accent), 0, place.length(), 0);
-            s.setSpan(new StyleSpan(Typeface.BOLD), 0, place.length(), 0);
+            s.setSpan(new android.text.style.TypefaceSpan("sans-serif-medium"), 0, place.length(), 0);
+            s.setSpan(new android.text.style.RelativeSizeSpan(.84f), 0, place.length(), 0);
             int at = place.length() + 1;
             s.setSpan(new StyleSpan(Typeface.BOLD), Math.min(s.length(), at + h.from), Math.min(s.length(), at + h.to), 0);
             t.setText(s);

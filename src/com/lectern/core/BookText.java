@@ -19,7 +19,7 @@ public final class BookText {
     private final StringBuilder text = new StringBuilder();
     private char kind = 'P';
     private String pendingVerse;
-    private boolean italic, red;
+    private boolean italic, red, broken;
     private int chapterStart, verses, breaks;
 
     public void chapter(int n) {
@@ -33,12 +33,20 @@ public final class BookText {
     /** Starts a new paragraph of the given kind. */
     public void para(char newKind) {
         flush();
+        broken = false;
         if (verses > 0) breaks++;
         kind = newKind;
         if (newKind == '-') {
             if (lines.size() > chapterStart && !lines.get(lines.size() - 1).equals("-")) lines.add("-");
             kind = 'M';
         }
+    }
+
+    /** A bare line break. Two together are how some modules mark a new paragraph. */
+    public void lineBreak() {
+        boolean second = broken;
+        para(second ? 'P' : '1');
+        broken = true;
     }
 
     public void heading(char headingKind, String words) {
@@ -74,6 +82,7 @@ public final class BookText {
                 verses++;
             }
             text.append(c);
+            broken = false;
         }
     }
 

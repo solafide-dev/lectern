@@ -1,49 +1,75 @@
 package com.lectern.app;
 
 import android.content.Context;
+import android.content.res.AssetManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextPaint;
 
 /**
- * Sizes, colours and type for one combination of settings. The look is solafide.dev's: near-black,
- * bone and gold, Cormorant Garamond for names, JetBrains Mono for labels, hairlines and no shadows.
- * The day page is the same look by daylight, with the gold darkened until it reads on paper.
+ * Sizes, colours and type for one combination of settings. Gold, bone and near-black come from
+ * solafide.dev. Two ways to set the text: Printed, like a well-made Bible, and Modern, like a screen.
  */
 final class Style {
-    private static Typeface name, italic, label;
+    static final int PAPER = 0, LAMPLIGHT = 1, NIGHT = 2;
+    private static final int[][] COLOURS = {
+        // paper, ink, quiet, accent, red, bar, card, field, line, press
+        {0xFFF8F4EA, 0xFF211D17, 0xFF6D6455, 0xFF85611A, 0xFF9E2A1C, 0xFFF1EBDC, 0xFFFFFDF7, 0xFFF1EBDC, 0xFFDDD3BE, 0xFFE8DFCA},
+        {0xFFECDFC3, 0xFF33281A, 0xFF6B5839, 0xFF7A4E12, 0xFF8E2A17, 0xFFE3D4B3, 0xFFF4E9D0, 0xFFE6D8BA, 0xFFCDBB95, 0xFFD9C8A2},
+        {0xFF0B0B0B, 0xFFDCD8CE, 0xFF99958C, 0xFFC9A24A, 0xFFDC9080, 0xFF121211, 0xFF181816, 0xFF262520, 0xFF2C2B26, 0xFF33312A},
+    };
+    private static Typeface name, nameItalic, modern, modernItalic, printed, printedItalic;
 
-    final int paper, ink, quiet, accent, red, bar, line, press;
+    final int page, paper, ink, quiet, accent, red, bar, card, field, line, press;
+    final boolean print;
     final float density;
-    final TextPaint body, heading, title, chapter;
+    /** The text column's margin. */
+    final int margin;
+    final TextPaint body, heading, psalm, title, chapter, drop, next;
+    final Typeface italic;
+    /** What a line of body text is multiplied by to give it room. */
+    final float leading;
+    /** The room that adds between two lines. */
+    final int between;
 
-    Style(Context context, int textSize, boolean night) {
+    Style(Context context, int textSize, int page, boolean print) {
         density = context.getResources().getDisplayMetrics().density;
-        paper = night ? 0xFF070707 : 0xFFF8F5EE;
-        ink = night ? 0xFFD6D2C8 : 0xFF1B1A17;
-        quiet = night ? 0xFF99958C : 0xFF6B675E;
-        accent = night ? 0xFFC9A24A : 0xFF7D5C14;
-        red = night ? 0xFFD98B7C : 0xFF9E2A1C;
-        bar = night ? 0xFF0F0F0E : 0xFFF1EDE3;
-        line = night ? 0xFF2E2C26 : 0xFFD9D3C5;
-        press = night ? 0xFF24231F : 0xFFE4DDCD;
+        this.page = page;
+        this.print = print;
+        int[] c = COLOURS[page];
+        paper = c[0]; ink = c[1]; quiet = c[2]; accent = c[3]; red = c[4]; bar = c[5]; card = c[6]; field = c[7]; line = c[8]; press = c[9];
+        AssetManager from = context.getAssets();
         if (name == null) {
-            name = Typeface.createFromAsset(context.getAssets(), "name.ttf");
-            italic = Typeface.createFromAsset(context.getAssets(), "name-italic.ttf");
-            label = Typeface.createFromAsset(context.getAssets(), "label.ttf");
+            name = Typeface.createFromAsset(from, "name.ttf");
+            modern = Typeface.createFromAsset(from, "modern.ttf");
         }
-        body = paint(Typeface.SERIF, textSize, ink);
-        heading = paint(name, textSize * 1.12f, accent);
-        title = paint(italic, textSize * 1.05f, quiet);
-        chapter = paint(name, textSize * 2f, ink);
-        chapter.setFontFeatureSettings("lnum");
+        if (print && printed == null) {
+            printed = Typeface.createFromAsset(from, "printed.ttf");
+            printedItalic = Typeface.createFromAsset(from, "printed-italic.ttf");
+            nameItalic = Typeface.createFromAsset(from, "name-italic.ttf");
+        }
+        if (!print && modernItalic == null) modernItalic = Typeface.createFromAsset(from, "modern-italic.ttf");
+
+        // The two faces look the same size at different sizes: EB Garamond is small for its number.
+        float size = print ? textSize * 1.2f : textSize * 1.04f;
+        body = paint(print ? printed : modern, size, ink);
+        italic = print ? printedItalic : modernItalic;
+        leading = (print ? 1.48f : 1.62f) * body.getTextSize() / body.getFontSpacing();
+        between = Math.max(0, Math.round(body.getFontSpacing() * (leading - 1)));
+        heading = print ? paint(nameItalic, size * 1.12f, quiet) : paint(Typeface.create("sans-serif-medium", Typeface.NORMAL), size * .8f, accent);
+        psalm = paint(italic, size * .9f, quiet);
+        title = print ? paint(name, size * 3.1f, ink) : paint(modern, size * 1.9f, ink);
+        chapter = print ? paint(name, size * 2.1f, accent) : title;
+        drop = paint(name, size, accent);
+        next = print ? paint(nameItalic, size * 1.15f, accent) : paint(modern, size, accent);
+        for (TextPaint p : new TextPaint[] {title, chapter}) p.setFontFeatureSettings("lnum");
+        int wide = context.getResources().getDisplayMetrics().widthPixels;
+        margin = Math.max(dp(18), Math.min((int) (wide * .06f), dp(36 - Math.max(0, textSize - 22))));
     }
 
-    /** For names: the app's, a book's, a Bible's. */
+    /** For titles in the app itself. */
+    Typeface serif() { return modern; }
     Typeface name() { return name; }
-    Typeface italic() { return italic; }
-    /** For small capitals labels. */
-    Typeface label() { return label; }
 
     private TextPaint paint(Typeface face, float dp, int color) {
         TextPaint p = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
@@ -53,14 +79,16 @@ final class Style {
         return p;
     }
 
-    /** A flat box with a hairline round it. */
-    GradientDrawable box(int fill, int edge) {
+    GradientDrawable round(int fill, float corner) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
-        g.setCornerRadius(dp(3));
-        g.setStroke(Math.max(1, dp(1)), edge);
+        g.setCornerRadius(corner * density);
         return g;
     }
+
+    /** The paper colour of any page, for the samples in the settings sheet. */
+    static int paperOf(int page) { return COLOURS[page][0]; }
+    static int inkOf(int page) { return COLOURS[page][1]; }
 
     int dp(float v) { return Math.round(v * density); }
 }

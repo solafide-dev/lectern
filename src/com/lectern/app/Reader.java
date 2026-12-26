@@ -12,12 +12,13 @@ import android.widget.ListView;
 /** The scrolling text of one book. */
 final class Reader extends ListView {
     interface Moved { void to(int chapter); }
+    interface Next { void book(); }
 
     private Page page;
     private int shownChapter;
     private final Lines lines = new Lines();
 
-    Reader(Context context, Moved moved) {
+    Reader(Context context, Moved moved, Next next) {
         super(context);
         setDivider(null);
         setSelector(new ColorDrawable(0));
@@ -26,6 +27,7 @@ final class Reader extends ListView {
         // With focus, a list picks its own position after a key press.
         setFocusable(false);
         setAdapter(lines);
+        setOnItemClickListener((l, v, i, id) -> { if (page.lines[i].charAt(0) == 'N') next.book(); });
         setOnScrollListener(new OnScrollListener() {
             @Override public void onScrollStateChanged(AbsListView v, int state) {}
             @Override public void onScroll(AbsListView v, int first, int count, int total) {
@@ -92,6 +94,7 @@ final class Reader extends ListView {
     private static final class Line extends View {
         private Page page;
         private int index;
+        private final android.graphics.Paint rule = new android.graphics.Paint();
 
         Line(Context context) { super(context); }
 
@@ -110,6 +113,12 @@ final class Reader extends ListView {
         @Override protected void onDraw(Canvas canvas) {
             canvas.translate((getWidth() - page.width) / 2f + page.left(index), page.above(index));
             page.layout(index).draw(canvas);
+            if (page.bookTitle(index)) {
+                Style s = page.style;
+                rule.setColor(s.accent);
+                float y = page.layout(index).getHeight() + s.dp(20);
+                canvas.drawRect(page.width / 2f - s.dp(20), y, page.width / 2f + s.dp(20), y + Math.max(1, s.dp(1.5f)), rule);
+            }
         }
     }
 }

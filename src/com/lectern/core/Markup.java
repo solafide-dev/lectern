@@ -98,8 +98,8 @@ public final class Markup {
                 if (!close && !attrs.contains("eID") && (attrs.contains("\"x-p\"") || attrs.contains("\"paragraph\""))) out.para('P');
                 break;
             case "milestone": if (attrs.contains("\"x-p\"")) out.para('P'); else if (attrs.contains("\"line\"")) out.para('1'); break;
-            case "lb": if (attrs.contains("paragraph") && !attrs.contains("end")) out.para('P'); else if (!attrs.contains("paragraph")) out.para('1'); break;
-            case "br": case "CL": if (skip == 0 && title == null) out.para('1'); break;
+            case "lb": if (attrs.contains("paragraph") && !attrs.contains("end")) out.para('P'); else if (!attrs.contains("paragraph")) out.lineBreak(); break;
+            case "br": case "CL": if (skip == 0 && title == null) out.lineBreak(); break;
             case "lg": if (!close && !attrs.contains("eID")) out.para('-'); break;
             case "l":
                 if (close || attrs.contains("eID")) break;
