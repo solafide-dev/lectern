@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.lectern" android:versionCode="2" android:versionName="1.0">
+    package="com.lectern" android:versionCode="3" android:versionName="1.1">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
     <!-- Lets the Home screen list the tablet's other apps and see which Home app is in use,
          and the About page check for a browser. -->

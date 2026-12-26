@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1
+
+- Android's own buttons (Back, Home, Recent apps) stay hidden while Lectern is open, which leaves more room for the text. Swipe up from the foot of the screen to see them for a moment.
+- The About page says what Lectern is for: smooth on older hardware, and great on any.
+
 ## 1.0
 
 The first release: a free Bible reader made to run as smoothly as possible on old and slow Android tablets.

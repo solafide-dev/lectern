@@ -127,8 +127,7 @@ public class MainActivity extends Activity {
         getWindow().setBackgroundDrawable(new ColorDrawable(style.paper));
         getWindow().setStatusBarColor(style.paper);
         getWindow().setNavigationBarColor(style.bar);
-        getWindow().getDecorView().setSystemUiVisibility(page == Style.NIGHT ? 0
-            : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        bars();
 
         LinearLayout head = new LinearLayout(this);
         head.addView(icon("back", style.quiet, "Previous chapter", v -> step(-1)), new LinearLayout.LayoutParams(style.dp(72), MATCH));
@@ -173,6 +172,19 @@ public class MainActivity extends Activity {
                 v.post(() -> load(book, chapter, verse));
             }
         });
+    }
+
+    /** Android's own buttons stay hidden while Lectern is open. A swipe up from the foot shows them for a moment. */
+    private void bars() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            | (page == Style.NIGHT ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        // Dialogs and the keyboard bring them back.
+        if (focus) bars();
     }
 
     // ---- pieces
@@ -697,7 +709,7 @@ public class MainActivity extends Activity {
         name.setGravity(Gravity.CENTER);
         name.setPadding(0, style.dp(10), 0, 0);
         c.addView(name);
-        TextView says = text("A free Bible reader, made to run as smoothly\nas possible on old tablets.", 19, style.quiet, style.serif());
+        TextView says = text("A free Bible reader. Made to be smooth\non older hardware, and great on any.", 19, style.quiet, style.serif());
         says.setGravity(Gravity.CENTER);
         says.setLineSpacing(0, 1.15f);
         says.setPadding(0, style.dp(8), 0, style.dp(36));
