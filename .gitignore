@@ -1,0 +1,6 @@
+build/
+# Copyrighted Bibles and signing keys never go in.
+*.zip
+*.apk
+*.keystore
+*.jks
