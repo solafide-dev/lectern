@@ -50,7 +50,7 @@ The Home entry is an alias that is off in the manifest, so Lectern never offers 
 - The list must not take focus and its rows must not be marked disabled, or jumping to a verse fails after a hardware Enter key.
 - The file picker opens on recent pictures unless given a starting folder.
 - Changing a setting rebuilds the screen and saves at once: a Home screen on a tablet that loses power is never paused.
-- Not checked: phones, and screen readers in the list of books, which is one drawn view and is not readable by TalkBack.
+- Tried on a tablet with Android 13 and an emulated phone with Android 17. Not checked: Android 8 to 12, and screen readers in the list of books, which is one drawn view and is not readable by TalkBack.
 
 ## Measured on the Azpen E800
 

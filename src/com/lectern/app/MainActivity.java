@@ -84,6 +84,9 @@ public class MainActivity extends Activity {
         page = prefs.getInt("page", Style.PAPER);
         print = prefs.getBoolean("print", true);
         build();
+        // From Android 16, Back arrives here and no longer at onBackPressed.
+        if (android.os.Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
     }
 
     @Override
@@ -156,10 +159,18 @@ public class MainActivity extends Activity {
         root.addView(line());
         root.addView(nav, new LinearLayout.LayoutParams(MATCH, style.dp(76)));
         panel = null;
+        // From Android 15 the app is drawn behind the status bar, the camera and the keyboard, and has to keep clear itself.
+        // Before that Android does it, and what is left to keep clear of here is nothing.
+        if (android.os.Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets i = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return android.view.WindowInsets.CONSUMED;
+        });
         setContentView(root);
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             // The keyboard needs the room more than the buttons do.
-            int want = b - t < getResources().getDisplayMetrics().heightPixels * .72f ? View.GONE : View.VISIBLE;
+            int want = b - t - v.getPaddingTop() - v.getPaddingBottom() < getResources().getDisplayMetrics().heightPixels * .72f ? View.GONE : View.VISIBLE;
             if (nav.getVisibility() != want) v.post(() -> nav.setVisibility(want));
         });
         // The text needs the width; it changes when the screen turns.
@@ -409,7 +420,9 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    public void onBackPressed() {
+    public void onBackPressed() { back(); }
+
+    private void back() {
         if (panel != null && deeper) { settings(); return; }
         // As the Home screen there is nowhere to go back to.
         if (!close() && !home) moveTaskToBack(true);
@@ -475,7 +488,7 @@ public class MainActivity extends Activity {
         row(add, "Add a Bible", "OSIS, SWORD, USFM or MySword", icon("plus", style.accent, null, null), v -> pick());
         c.addView(add);
         TextView help = text("CrossWire offers the ESV as a SWORD module. On a computer, download it from crosswire.org/~dmsmith/esv, "
-            + "copy the .zip to this tablet with a USB cable, then add it here. Locked files can't be opened.\n\n"
+            + "copy the .zip to this device with a USB cable, then add it here. Locked files can't be opened.\n\n"
             + "To remove a Bible you added, press and hold it.", 15, style.quiet);
         help.setPadding(style.dp(4), style.dp(18), style.dp(4), 0);
         help.setLineSpacing(0, 1.25f);
@@ -488,7 +501,7 @@ public class MainActivity extends Activity {
             // Otherwise the picker opens on recent pictures, which hides Bible files.
             .putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.net.Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload"));
         try { startActivityForResult(pick, PICK_FILE); }
-        catch (android.content.ActivityNotFoundException e) { message("This tablet has no file picker."); }
+        catch (android.content.ActivityNotFoundException e) { message("This device has no file picker."); }
     }
 
     private void use(Library.Entry e) {
@@ -580,7 +593,7 @@ public class MainActivity extends Activity {
         LinearLayout g = group();
         g.setBackground(null);
         boolean on = homeAllowed();
-        row(g, "Home screen", !on ? "Open the tablet to Lectern" : home ? "The tablet opens to Lectern" : "Choose Lectern as the Home app",
+        row(g, "Home screen", !on ? "Open this device to Lectern" : home ? "This device opens to Lectern" : "Choose Lectern as the Home app",
             value(on ? "On" : "Off"), v -> { if (on && !home) chooseHome(); else allowHome(!on); });
         if (home) row(g, "Apps and Android settings", "", more(), v -> apps());
         row(g, "About Lectern", "", more(), v -> about());
@@ -626,7 +639,7 @@ public class MainActivity extends Activity {
 
     private void start(Intent i) {
         try { startActivity(i); }
-        catch (android.content.ActivityNotFoundException | SecurityException e) { message("This tablet can't open that."); }
+        catch (android.content.ActivityNotFoundException | SecurityException e) { message("This device can't open that."); }
     }
 
     // ---- Home screen
@@ -679,7 +692,7 @@ public class MainActivity extends Activity {
         }
         apps.sort((a, b) -> a[0].compareToIgnoreCase(b[0]));
         LinearLayout c = column();
-        c.addView(pageTitle("This tablet"));
+        c.addView(pageTitle("This device"));
         LinearLayout system = group();
         row(system, "Android settings", "", more(), v -> start(new Intent(android.provider.Settings.ACTION_SETTINGS)));
         c.addView(system);

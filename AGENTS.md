@@ -8,6 +8,7 @@ Start with `README.md`, then `docs/design.md`: how the code is laid out, the fil
 - Do not try to open locked or encrypted modules.
 - It has to stay fast on the slowest tablet. Measure with `tools/measure.sh`, in a long book, before and after changing how text is drawn. No WebView, no animations.
 - No permissions, and above all not the internet.
+- Raise `targetSdkVersion` when a new Android comes out: Play Protect blocks an app built for a version a few years old. `minSdkVersion` is separate and stays low. Read what each new target changes, and try it on an emulator of that version.
 - Update the app on a tablet with `adb install -r`. Uninstalling erases Bibles the reader added.
 - Text code goes in `core/` (plain Java, no Android) so it can be checked on a computer with `tools/make-bibles.sh`.
 - Keep `assets/` flat: on Windows, aapt2 stores subfolders with a backslash and Android can't find the files.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2
+
+- Built for Android 17, so newer phones and tablets no longer warn that Lectern was made for an older version of Android. It still runs on Android 8 and later.
+- Keeps clear of the camera, the status bar and the keyboard on Android 15 and later, and Back works on Android 16 and later.
+
 ## 1.1
 
 - Android's own buttons (Back, Home, Recent apps) stay hidden while Lectern is open, which leaves more room for the text. Swipe up from the foot of the screen to see them for a moment.
